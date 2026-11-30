@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-11-30
+
+### Internal
+
+- **The tests' display-types dev-dependency accepts 0.6** (the requirement is
+  `>=0.4.3, <0.7`), and the lockfile moves to display-types 0.6.0 with culvert 0.4.2,
+  hdmi-hal-async 0.4.1 and plumbob-async 0.4.1.
+- **The tests' `pollster` dev-dependency moved from 0.3 to 1.0**; `#[pollster::test]`
+  and `block_on` (in the tests, the documentation examples and the `scdc` example) are
+  unchanged, and 1.0 needs Rust 1.69, within this crate's MSRV.
+
 ## [0.4.1] - 2026-11-22
 
 ### Added
