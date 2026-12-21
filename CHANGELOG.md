@@ -7,7 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **Requires culvert 0.5 and hdmi-hal-async 0.5** (the requirements were `0.4.1` and `0.4`).
+  The types culvert-async re-exports from them are now theirs: a project that names culvert,
+  hdmi-hal-async or display-types itself moves to culvert 0.5, hdmi-hal-async 0.5 and
+  display-types 0.8 with it, so culvert-async builds alongside piaf 0.11 and concordance 0.5.
+- **The `plumbob-async` feature requires plumbob-async 0.5** (the requirement was `0.4`).
+
 ### Internal
+
+- Tests run against maquette 0.2 and display-types 0.8.1.
 
 - Coverage runs the shared steps in `ashlar-display/.github`, and the ratchet commit is signed.
 - Coverage runs in its own `coverage.yml`.
