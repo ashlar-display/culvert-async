@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-21
+
 ### Breaking changes
 
 - **Requires culvert 0.5 and hdmi-hal-async 0.5** (the requirements were `0.4.1` and `0.4`).
