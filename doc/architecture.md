@@ -138,44 +138,10 @@ culvert's `plumbob` feature calls one culvert method. The conversions between cu
 register types and plumbob's are culvert's own `From` impls — the feature enables
 `culvert/plumbob` to get them — so the sync and async adapters convert identically.
 
-**Polling and stopping early.** `Scdc` does not wait between calls. plumbob's limits
-assume one poll every 2 ms by default, and plumbob's contract puts the wait inside the two
-polled methods, `read_flt_ready` and `read_update_flags`. With `Scdc<T>` that means an
-`ScdcClient` of your own that wraps it, waits in those two methods and forwards the rest:
-
-```rust
-use core::time::Duration;
-use culvert_async::{Scdc, ScdcError, ScdcTransport};
-use plumbob_async::{ScdcClient, UpdateFlags};
-
-/// `Scdc<T>` that waits the poll interval in the two methods plumbob polls.
-struct Paced<T>(Scdc<T>);
-
-impl<T: ScdcTransport> ScdcClient for Paced<T> {
-    type Error = ScdcError<T::Error>;
-
-    async fn read_flt_ready(&mut self) -> Result<bool, Self::Error> {
-        tokio::time::sleep(Duration::from_millis(2)).await; // or the executor's timer
-        ScdcClient::read_flt_ready(&mut self.0).await
-    }
-
-    async fn read_update_flags(&mut self) -> Result<UpdateFlags, Self::Error> {
-        tokio::time::sleep(Duration::from_millis(2)).await;
-        ScdcClient::read_update_flags(&mut self.0).await
-    }
-
-    // … the other five methods forward without waiting
-}
-```
-
-A wall-clock deadline or a cancel signal goes in the same two methods, following
-plumbob's "Stopping early" rule (`plumbob::ScdcClient`): return one error of your own
-(the wrapper's `Error` then wraps `ScdcError`), let every later call through, and never
-fail a read made after a `write_frl_config` with `NotSupported` until a `write_frl_config`
-with an FRL rate starts training again. Neither belongs in the transport: a wait there
-applies to every register access, not only the polls, and a transport cannot tell the
-polled reads from LTS:L's, so a deadline there can fail LTS:L itself and leave the sink in
-FRL. `Paced<T>` stays `Send` over a `SendScdcTransport`, as `Scdc<T>` does.
+**Waits and stopping early** are plumbob's. `Scdc` holds no state and does not wait
+between calls: plumbob-async's trainer awaits the `Delay` it is given between the reads of
+a wait, limits each wait on its `Clock`, and stops on its `Cancel` flag. Nothing needs to
+wrap `Scdc<T>` for that. Its `ScdcError` implements `DdcError`, as plumbob requires.
 
 ---
 
@@ -229,7 +195,7 @@ Code generic over the plain `ScdcTransport` cannot prove the futures `Send` at a
 `async fn` in a trait promises nothing about its future. Generic code bounds the
 transport by hdmi-hal-async's `Send` twin, `SendScdcTransport` (`Send + Sync`, with `Send`
 futures and errors), and the PHY by `SendFrlPhy`. Then training through the plain
-`Scdc<T>` is `Send`: `Scdc<T>`'s `ScdcClient` implementation is concrete, so the compiler
+`Scdc<T>` is `Send`, with a `SendDelay` and a `Sync` clock and cancel flag: `Scdc<T>`'s `ScdcClient` implementation is concrete, so the compiler
 sees through it to the transport's futures. No second client type is needed, and a test
 (`tests/plumbob_async.rs`) checks this at compile time. Bound by the twins alone: an added
 `+ ScdcTransport` or `+ FrlPhy` makes the compiler use that bound instead of the blanket
@@ -237,17 +203,19 @@ implementation, and the futures are no longer known to be `Send`.
 
 ```rust
 use culvert_async::{Scdc, SendScdcTransport};
-use plumbob_async::{FrlTrainer, HdmiForumFrl, SendFrlPhy, TrainingConfig};
+use plumbob_async::{Clock, FrlTrainer, HdmiForumFrl, SendDelay, SendFrlPhy, TrainingConfig};
 
 const RATES: &[HdmiForumFrl] = &[
     HdmiForumFrl::Rate12Gbps4Lanes,
     HdmiForumFrl::Rate6Gbps4Lanes,
 ];
 
-fn spawn_training<T, P>(mut trainer: FrlTrainer<Scdc<T>, P>)
+fn spawn_training<T, P, K, D>(mut trainer: FrlTrainer<Scdc<T>, P, K, D>)
 where
     T: SendScdcTransport + 'static,
     P: SendFrlPhy + 'static,
+    K: Clock + Send + Sync + 'static,
+    D: SendDelay + 'static,
 {
     tokio::spawn(async move {
         let _ = trainer.train(RATES, &TrainingConfig::default()).await;

@@ -13,13 +13,9 @@ use super::Scdc;
 
 /// Typed SCDC access for plumbob-async's link training.
 ///
-/// `Scdc` does not wait between calls. plumbob's state machine polls `read_flt_ready` and
-/// `read_update_flags` in a loop whose limits assume one poll every 2 ms by default; await
-/// that interval inside those two methods, in an `ScdcClient` of your own that wraps
-/// `Scdc<T>` and forwards the other five (`doc/architecture.md` shows one). A deadline or
-/// cancel signal belongs there too, following plumbob's "Stopping early" rule. Not in the
-/// transport: there a wait applies to every register access, and a transport cannot tell
-/// the polled reads from LTS:L's.
+/// `Scdc` does not wait between calls, and does not need to: the trainer delays between the
+/// reads of a wait on the `Delay` it is given, and takes a deadline or cancel signal as a
+/// `Cancel` flag.
 #[cfg_attr(docsrs, doc(cfg(feature = "plumbob-async")))]
 impl<T: ScdcTransport> ScdcClient for Scdc<T> {
     type Error = ScdcError<T::Error>;

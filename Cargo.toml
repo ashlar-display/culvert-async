@@ -12,6 +12,13 @@ keywords = ["ashlar", "hdmi", "no-std", "scdc", "async"]
 categories = ["hardware-support", "embedded", "no-std", "no-std::no-alloc", "asynchronous"]
 include = ["src/**", "doc/**", "README.md", "CHANGELOG.md", "LICENSE"]
 
+# Until plumbob's, plumbob-async's and culvert's next releases: the timed waits, cancel
+# and events, and culvert's `DdcError` errors.
+[patch.crates-io]
+culvert = { path = "../culvert" }
+plumbob = { path = "../plumbob" }
+plumbob-async = { path = "../plumbob-async" }
+
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]

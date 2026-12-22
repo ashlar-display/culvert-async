@@ -11,9 +11,10 @@ use core::cell::{Cell, RefCell};
 use core::convert::Infallible;
 use core::future::Future;
 use core::pin::Pin;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use core::task::{Context, Poll};
-use std::sync::Mutex;
+use core::time::Duration;
+use std::sync::{Arc, Mutex};
 
 use culvert_async::{Scdc, ScdcError};
 use display_types::cea861::hdmi_forum::HdmiForumFrl;
@@ -22,8 +23,8 @@ use hdmi_hal_async::phy::{FrlPhy, SendFrlPhy};
 use hdmi_hal_async::scdc::{ScdcTransport, SendScdcTransport, read_block_bytewise};
 use hdmi_hal_async::{EqParams, FrlOutput, LanePatterns, LtpPattern};
 use plumbob_async::{
-    FallbackReason, FfeLevels, FrlTrainer, TmdsExit, TrainingConfig, TrainingError, TrainingEvent,
-    TrainingOutcome, TrainingWarning,
+    Clock, FallbackReason, FfeLevels, FrlTrainer, SendDelay, Timestamp, TmdsExit, TrainingConfig,
+    TrainingError, TrainingEventKind, TrainingOutcome, TrainingWarning,
 };
 
 const UPDATE_0: u8 = 0x10;
@@ -293,6 +294,33 @@ fn round(after_polls: u32, lanes: [u8; 4]) -> Round {
     Round { after_polls, lanes }
 }
 
+/// Simulated time, shared by the clock and the delay, in microseconds. Only the delay
+/// advances it.
+#[derive(Clone, Default)]
+struct SimTime(Arc<AtomicU64>);
+
+impl Clock for SimTime {
+    fn now(&self) -> Timestamp {
+        Timestamp::from_micros(self.0.load(Ordering::Relaxed))
+    }
+}
+
+impl SendDelay for SimTime {
+    async fn delay(&mut self, duration: Duration) {
+        self.0
+            .fetch_add(duration.as_micros() as u64, Ordering::Relaxed);
+    }
+}
+
+type Outcome = TrainingOutcome<ScdcError<Nack>, Infallible>;
+type Trainer<T, P> = FrlTrainer<Scdc<T>, P, SimTime, SimTime>;
+
+/// A trainer through `Scdc<T>` over simulated time.
+fn trainer<T: ScdcTransport, P: FrlPhy>(transport: T, phy: P) -> Trainer<T, P> {
+    let time = SimTime::default();
+    FrlTrainer::new(Scdc::new(transport), phy, time.clone(), time)
+}
+
 fn ffe_3() -> TrainingConfig {
     let mut config = TrainingConfig::default();
     config.ffe_levels = FfeLevels::new(3).unwrap();
@@ -303,10 +331,10 @@ async fn train(
     sink: Sink,
     rates: &[HdmiForumFrl],
     config: &TrainingConfig,
-) -> (TrainingOutcome, Sink, Phy) {
-    let mut trainer = FrlTrainer::new(Scdc::new(SinkTransport::new(sink)), Phy::default());
+) -> (Outcome, Sink, Phy) {
+    let mut trainer = trainer(SinkTransport::new(sink), Phy::default());
     let outcome = trainer.train(rates, config).await.unwrap().outcome;
-    let (scdc, phy) = trainer.into_parts();
+    let (scdc, phy, ..) = trainer.into_parts();
     let transport = scdc.into_transport();
     assert!(
         transport.pending.into_inner() > 0,
@@ -391,7 +419,7 @@ async fn a_timeout_returns_the_sink_to_tmds() {
     sink.flt_ready_after = Some(0);
     // The sink never posts requests: LTS:3 times out.
     let mut config = ffe_3();
-    config.ltp_polls = 5;
+    config.ltp_timeout = Duration::from_millis(10);
 
     let (outcome, sink, phy) = train(sink, &[R12], &config).await;
 
@@ -436,7 +464,7 @@ async fn flt_no_timeout_from_source_test_configuration() {
     sink.rounds = vec![round(0, [0x0; 4])];
     sink.frl_start_after = Some(0);
     let mut config = ffe_3();
-    config.flt_ready_polls = 2;
+    config.flt_ready_timeout = Some(Duration::from_millis(2));
 
     let (outcome, sink, _) = train(sink, &[R12], &config).await;
 
@@ -455,8 +483,8 @@ async fn flt_no_timeout_from_source_test_configuration() {
 async fn train_with_warnings(
     sink: Sink,
     rates: &[HdmiForumFrl],
-) -> (TrainingOutcome, Vec<TrainingWarning>) {
-    let mut trainer = FrlTrainer::new(Scdc::new(SinkTransport::new(sink)), Phy::default());
+) -> (Outcome, Vec<TrainingWarning>) {
+    let mut trainer = trainer(SinkTransport::new(sink), Phy::default());
     let trained = trainer.train(rates, &ffe_3()).await.unwrap();
     let warnings = trained.iter_warnings().copied().collect();
     (trained.outcome, warnings)
@@ -534,14 +562,14 @@ async fn frl_start_together_with_flt_update_retrains() {
     ];
     sink.frl_start_with_round = Some(2);
     sink.frl_start_after = Some(0);
-    let mut trainer = FrlTrainer::new(Scdc::new(SinkTransport::new(sink)), Phy::default());
+    let mut trainer = trainer(SinkTransport::new(sink), Phy::default());
     let mut events = Vec::new();
     let outcome = trainer
         .train_with_events(&[R12], &ffe_3(), &mut |event| events.push(event))
         .await
         .unwrap()
         .outcome;
-    let (scdc, phy) = trainer.into_parts();
+    let (scdc, phy, ..) = trainer.into_parts();
     let sink = scdc.into_transport().sink.into_inner();
     assert!(matches!(
         outcome,
@@ -550,7 +578,11 @@ async fn frl_start_together_with_flt_update_retrains() {
             ..
         }
     ));
-    assert!(events.contains(&TrainingEvent::FrlStartWithRetrain));
+    assert!(
+        events
+            .iter()
+            .any(|event| event.kind == TrainingEventKind::FrlStartWithRetrain)
+    );
     assert_eq!(
         sink.regs[UPDATE_0 as usize], 0,
         "every flag plumbob saw is cleared"
@@ -572,7 +604,7 @@ async fn an_io_error_mid_training_exits_to_tmds() {
     sink.flt_ready_after = Some(0);
     sink.rounds = vec![round(0, [0x5; 4])];
     sink.nack_read_of = Some(STATUS_FLAGS_1);
-    let mut trainer = FrlTrainer::new(Scdc::new(SinkTransport::new(sink)), Phy::default());
+    let mut trainer = trainer(SinkTransport::new(sink), Phy::default());
     let result = trainer.train(&[R12], &ffe_3()).await;
     assert!(
         matches!(
@@ -585,7 +617,7 @@ async fn an_io_error_mid_training_exits_to_tmds() {
         ),
         "{result:?}"
     );
-    let (scdc, phy) = trainer.into_parts();
+    let (scdc, phy, ..) = trainer.into_parts();
     let sink = scdc.into_transport().sink.into_inner();
     assert_eq!(sink.config_1_writes, [0x36, 0x00]);
     assert_eq!(phy.rates, [R12, HdmiForumFrl::NotSupported]);
@@ -724,18 +756,18 @@ impl SendFrlPhy for SendPhy {
 
 /// What [`train_exit_train`] saw: the first attempt's outcome, whether LTS:L succeeded,
 /// and the second attempt's outcome with the number of events it reported.
-type Attempts = (
-    Option<TrainingOutcome>,
+type Attempts<S, P> = (
+    Option<TrainingOutcome<S, P>>,
     bool,
-    Option<TrainingOutcome>,
+    Option<TrainingOutcome<S, P>>,
     usize,
 );
 
 /// Trains, exits and trains again with events.
 async fn train_exit_train<T: ScdcTransport, P: FrlPhy>(
-    trainer: &mut FrlTrainer<Scdc<T>, P>,
+    trainer: &mut Trainer<T, P>,
     config: &TrainingConfig,
-) -> Attempts {
+) -> Attempts<ScdcError<T::Error>, P::Error> {
     let first = trainer
         .train(&[R12], config)
         .await
@@ -756,9 +788,9 @@ async fn train_exit_train<T: ScdcTransport, P: FrlPhy>(
 /// futures are `Send` over a `SendScdcTransport`, so training through it could be spawned
 /// on a multi-threaded executor without a second client type.
 fn spawnable<'a, T: SendScdcTransport, P: SendFrlPhy>(
-    trainer: &'a mut FrlTrainer<Scdc<T>, P>,
+    trainer: &'a mut Trainer<T, P>,
     config: &'a TrainingConfig,
-) -> impl Future<Output = Attempts> + Send + 'a {
+) -> impl Future<Output = Attempts<ScdcError<T::Error>, P::Error>> + Send + 'a {
     train_exit_train(trainer, config)
 }
 
@@ -774,7 +806,7 @@ async fn training_through_scdc_is_send_over_send_twins() {
         operations: AtomicU32::new(0),
         pending: AtomicU32::new(0),
     };
-    let mut trainer = FrlTrainer::new(Scdc::new(transport), SendPhy(Phy::default()));
+    let mut trainer = trainer(transport, SendPhy(Phy::default()));
     let (first, exited, second, events) = spawnable(&mut trainer, &ffe_3()).await;
     for outcome in [first, second] {
         assert!(matches!(
@@ -787,7 +819,7 @@ async fn training_through_scdc_is_send_over_send_twins() {
     }
     assert!(exited);
     assert!(events > 0);
-    let (scdc, SendPhy(phy)) = trainer.into_parts();
+    let (scdc, SendPhy(phy), ..) = trainer.into_parts();
     assert!(scdc.into_transport().pending.into_inner() > 0);
     assert!(phy.rates.contains(&R12));
 }
