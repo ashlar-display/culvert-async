@@ -23,8 +23,8 @@ use hdmi_hal_async::phy::{FrlPhy, SendFrlPhy};
 use hdmi_hal_async::scdc::{ScdcTransport, SendScdcTransport, read_block_bytewise};
 use hdmi_hal_async::{EqParams, FrlOutput, LanePatterns, LtpPattern};
 use plumbob_async::{
-    Clock, FallbackReason, FfeLevels, FrlTrainer, SendDelay, SendScdcClient, Timestamp, TmdsExit,
-    TrainingConfig, TrainingError, TrainingEventKind, TrainingOutcome, TrainingWarning,
+    Clock, FallbackReason, FfeLevels, FrlTrainer, ScdcClient, SendDelay, SendScdcClient, Timestamp,
+    TmdsExit, TrainingConfig, TrainingError, TrainingEventKind, TrainingOutcome, TrainingWarning,
 };
 
 const UPDATE_0: u8 = 0x10;
@@ -889,4 +889,53 @@ async fn a_lent_scdc_trains() {
     assert!(client.read_status_flags().await.unwrap().flt_ready);
     let sink = client.into_transport().sink.into_inner();
     assert_eq!(sink.config_1_writes, [0x36]);
+}
+
+// ── forwarding impls ──────────────────────────────────────────────────────────
+
+/// A sink holding, in each register these three methods touch, a value a method that did
+/// not forward could not return or leave: `FLT_ready` clear, `FLT_no_timeout` set and
+/// `Config_0` all ones.
+fn marked_transport() -> SendSinkTransport {
+    let mut sink = Sink::new();
+    sink.regs[SOURCE_TEST_CONFIG as usize] = 0x20;
+    sink.regs[CONFIG_0 as usize] = 0xFF;
+    SendSinkTransport {
+        sink: Mutex::new(sink),
+        operations: AtomicU32::new(0),
+        pending: AtomicU32::new(0),
+    }
+}
+
+/// The methods training against a ready sink does not tell apart from a stub.
+async fn check_forwarding<C: ScdcClient>(client: &mut C) {
+    assert!(!client.read_flt_ready().await.ok().unwrap());
+    let test_config = client.read_source_test_config().await.ok().unwrap();
+    assert!(test_config.flt_no_timeout);
+    client.write_config_0_defaults().await.ok().unwrap();
+}
+
+fn config_0(transport: SendSinkTransport) -> u8 {
+    transport.sink.into_inner().unwrap().regs[CONFIG_0 as usize]
+}
+
+#[pollster::test]
+async fn a_lent_scdc_forwards_to_the_client() {
+    let mut client = Scdc::new(marked_transport());
+    check_forwarding(&mut &mut client).await;
+    assert_eq!(config_0(client.into_transport()), 0x00);
+}
+
+#[pollster::test]
+async fn send_scdc_forwards_to_the_client() {
+    let mut client = SendScdc::new(Scdc::new(marked_transport()));
+    check_forwarding(&mut client).await;
+    assert_eq!(config_0(client.into_scdc().into_transport()), 0x00);
+}
+
+#[pollster::test]
+async fn a_lent_send_scdc_forwards_to_the_client() {
+    let mut client = SendScdc::new(Scdc::new(marked_transport()));
+    check_forwarding(&mut &mut client).await;
+    assert_eq!(config_0(client.into_scdc().into_transport()), 0x00);
 }
