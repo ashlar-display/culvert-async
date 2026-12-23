@@ -95,6 +95,14 @@ When compiled with `--features plumbob-async`, two more sets of tests run, both 
   the plain `Scdc<T>`, runs LTS:L and trains again with events, so it compiles only if
   training through `Scdc<T>` could be spawned on a multi-threaded executor. It runs over
   the same simulated sink, behind a `Mutex` (the transport twin is `Sync`).
+- **Lent clients** (also `tests/plumbob_async.rs`): a trainer borrows `Scdc<T>`, and a
+  function generic over `SendScdcClient` must return a `Send` future that trains through
+  a borrowed `SendScdc<T>`; the client is read through afterwards.
+- **Forwarding** (also `tests/plumbob_async.rs`): `FLT_ready`, the source test
+  configuration and the `Config_0` write through `&mut Scdc<T>`, `SendScdc<T>` and
+  `&mut SendScdc<T>`, against register values a method that did not forward could not
+  return or leave. Training against a ready sink does not tell these three apart from a
+  stub.
 
 ### Example (`examples/scdc/main.rs`)
 

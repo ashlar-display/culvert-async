@@ -16,15 +16,15 @@ use core::task::{Context, Poll};
 use core::time::Duration;
 use std::sync::{Arc, Mutex};
 
-use culvert_async::{Scdc, ScdcError};
+use culvert_async::{Scdc, ScdcError, SendScdc};
 use display_types::cea861::hdmi_forum::HdmiForumFrl;
 use hdmi_hal_async::ddc::{DdcError, DdcErrorKind, NoAcknowledgeSource};
 use hdmi_hal_async::phy::{FrlPhy, SendFrlPhy};
 use hdmi_hal_async::scdc::{ScdcTransport, SendScdcTransport, read_block_bytewise};
 use hdmi_hal_async::{EqParams, FrlOutput, LanePatterns, LtpPattern};
 use plumbob_async::{
-    Clock, FallbackReason, FfeLevels, FrlTrainer, SendDelay, Timestamp, TmdsExit, TrainingConfig,
-    TrainingError, TrainingEventKind, TrainingOutcome, TrainingWarning,
+    Clock, FallbackReason, FfeLevels, FrlTrainer, ScdcClient, SendDelay, SendScdcClient, Timestamp,
+    TmdsExit, TrainingConfig, TrainingError, TrainingEventKind, TrainingOutcome, TrainingWarning,
 };
 
 const UPDATE_0: u8 = 0x10;
@@ -822,4 +822,120 @@ async fn training_through_scdc_is_send_over_send_twins() {
     let (scdc, SendPhy(phy), ..) = trainer.into_parts();
     assert!(scdc.into_transport().pending.into_inner() > 0);
     assert!(phy.rates.contains(&R12));
+}
+
+/// Trains through any `SendScdcClient`, as code that knows no client type does: a future
+/// that must be `Send`, which it is not for a client bounded by `ScdcClient`.
+#[expect(
+    clippy::manual_async_fn,
+    reason = "the return type states the `Send` bound this checks, which `async fn` cannot"
+)]
+fn spawnable_generic<'a, C: SendScdcClient + 'a, P: SendFrlPhy>(
+    trainer: &'a mut FrlTrainer<C, P, SimTime, SimTime>,
+    config: &'a TrainingConfig,
+) -> impl Future<Output = bool> + Send + 'a {
+    async move {
+        matches!(
+            trainer.train(&[R12], config).await.map(|t| t.outcome),
+            Ok(TrainingOutcome::Success { .. })
+        )
+    }
+}
+
+#[pollster::test]
+async fn a_lent_send_scdc_trains_in_generic_code() {
+    let mut sink = Sink::new();
+    sink.flt_ready_after = Some(0);
+    sink.rounds = vec![round(0, [0x0; 4])];
+    sink.frl_start_after = Some(0);
+    let mut client = SendScdc::new(Scdc::new(SendSinkTransport {
+        sink: Mutex::new(sink),
+        operations: AtomicU32::new(0),
+        pending: AtomicU32::new(0),
+    }));
+    let time = SimTime::default();
+    let mut trainer = FrlTrainer::new(&mut client, SendPhy(Phy::default()), time.clone(), time);
+    assert!(spawnable_generic(&mut trainer, &ffe_3()).await);
+    drop(trainer);
+    // Both accessors reach the one wrapped client.
+    let shared = std::ptr::from_ref(client.scdc());
+    assert!(std::ptr::eq(shared, client.scdc_mut()));
+    // The client is still the caller's: its registers are read through it afterwards.
+    assert!(
+        client
+            .scdc_mut()
+            .read_status_flags()
+            .await
+            .unwrap()
+            .flt_ready
+    );
+    let sink = client.into_scdc().into_transport().sink.into_inner();
+    assert_eq!(sink.unwrap().config_1_writes, [0x36]);
+}
+
+#[pollster::test]
+async fn a_lent_scdc_trains() {
+    let mut sink = Sink::new();
+    sink.flt_ready_after = Some(0);
+    sink.rounds = vec![round(0, [0x0; 4])];
+    sink.frl_start_after = Some(0);
+    let mut client = Scdc::new(SinkTransport::new(sink));
+    let time = SimTime::default();
+    let mut trainer = FrlTrainer::new(&mut client, Phy::default(), time.clone(), time);
+    let outcome = trainer.train(&[R12], &ffe_3()).await.unwrap().outcome;
+    assert!(matches!(outcome, TrainingOutcome::Success { .. }));
+    drop(trainer);
+    // The client is still the caller's: its registers are read through it afterwards.
+    assert!(client.read_status_flags().await.unwrap().flt_ready);
+    let sink = client.into_transport().sink.into_inner();
+    assert_eq!(sink.config_1_writes, [0x36]);
+}
+
+// ── forwarding impls ──────────────────────────────────────────────────────────
+
+/// A sink holding, in each register these three methods touch, a value a method that did
+/// not forward could not return or leave: `FLT_ready` clear, `FLT_no_timeout` set and
+/// `Config_0` all ones.
+fn marked_transport() -> SendSinkTransport {
+    let mut sink = Sink::new();
+    sink.regs[SOURCE_TEST_CONFIG as usize] = 0x20;
+    sink.regs[CONFIG_0 as usize] = 0xFF;
+    SendSinkTransport {
+        sink: Mutex::new(sink),
+        operations: AtomicU32::new(0),
+        pending: AtomicU32::new(0),
+    }
+}
+
+/// The methods training against a ready sink does not tell apart from a stub.
+async fn check_forwarding<C: ScdcClient>(client: &mut C) {
+    assert!(!client.read_flt_ready().await.ok().unwrap());
+    let test_config = client.read_source_test_config().await.ok().unwrap();
+    assert!(test_config.flt_no_timeout);
+    client.write_config_0_defaults().await.ok().unwrap();
+}
+
+fn config_0(transport: SendSinkTransport) -> u8 {
+    transport.sink.into_inner().unwrap().regs[CONFIG_0 as usize]
+}
+
+#[pollster::test]
+async fn a_lent_scdc_forwards_to_the_client() {
+    let mut client = Scdc::new(marked_transport());
+    check_forwarding(&mut &mut client).await;
+    assert_eq!(config_0(client.into_transport()), 0x00);
+}
+
+#[pollster::test]
+async fn send_scdc_forwards_to_the_client() {
+    let mut client = SendScdc::new(Scdc::new(marked_transport()));
+    check_forwarding(&mut client).await;
+    assert_eq!(config_0(client.into_scdc().into_transport()), 0x00);
+}
+
+#[pollster::test]
+async fn a_lent_send_scdc_forwards_to_the_client() {
+    let mut client = SendScdc::new(Scdc::new(marked_transport()));
+    check_forwarding(&mut &mut client).await;
+    assert_eq!(config_0(client.into_scdc().into_transport()), 0x00);
 }

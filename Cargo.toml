@@ -13,10 +13,10 @@ categories = ["hardware-support", "embedded", "no-std", "no-std::no-alloc", "asy
 include = ["src/**", "doc/**", "README.md", "CHANGELOG.md", "LICENSE"]
 
 # Until plumbob's, plumbob-async's and culvert's next releases: the timed waits, cancel
-# and events, and culvert's `DdcError` errors. This crate's release is held with theirs
-# (stack board, plumbob-poll-timing).
+# and events, and culvert's `DdcError` errors and `transport_kind()`. This
+# crate's release is held with theirs (stack board, plumbob-poll-timing).
 [patch.crates-io]
-culvert = { git = "https://github.com/ashlar-display/culvert", rev = "c9ed9e537674d4fbb83c24adb950367eb4b128bb" }
+culvert = { git = "https://github.com/ashlar-display/culvert", rev = "6437384faa2e3f7e5f9766600970d74c59293e0e" }
 plumbob = { git = "https://github.com/ashlar-display/plumbob", rev = "d1d4e797cc436515336664effea9171585842468" }
 plumbob-async = { git = "https://github.com/ashlar-display/plumbob-async", rev = "3b9d54ad5a379b4b7ffa7c3e9b53a48932de86b3" }
 

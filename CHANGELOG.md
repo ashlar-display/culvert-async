@@ -9,9 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
-- **Requires culvert 0.6**, whose `ScdcError` implements `DdcError`.
+- **Requires culvert 0.6**, whose `ScdcError` implements `DdcError` and has
+  `transport_kind()`.
 - **The `plumbob-async` feature requires plumbob-async 0.6** (the requirement was `0.5`),
   whose waits are timed: `Scdc<T>` no longer needs a wrapper that waits between polls.
+
+### Added
+
+- `DdcError`, `DdcErrorKind` and `NoAcknowledgeSource` are re-exported from
+  hdmi-hal-async, so an implementor of `ScdcTransport` needs no direct dependency on it for
+  its error type.
+- `SendScdc<T>`: `Scdc<T>` for code bounded by a `Send` client trait. With the
+  `plumbob-async` feature it, and `&mut SendScdc<T>`, implement plumbob-async's
+  `SendScdcClient`.
+- With the `plumbob-async` feature, `&mut Scdc<T>` implements plumbob-async's
+  `ScdcClient`, so a trainer can borrow the client.
 
 ### Internal
 
