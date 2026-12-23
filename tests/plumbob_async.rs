@@ -857,6 +857,9 @@ async fn a_lent_send_scdc_trains_in_generic_code() {
     let mut trainer = FrlTrainer::new(&mut client, SendPhy(Phy::default()), time.clone(), time);
     assert!(spawnable_generic(&mut trainer, &ffe_3()).await);
     drop(trainer);
+    // Both accessors reach the one wrapped client.
+    let shared = std::ptr::from_ref(client.scdc());
+    assert!(std::ptr::eq(shared, client.scdc_mut()));
     // The client is still the caller's: its registers are read through it afterwards.
     assert!(
         client
@@ -868,4 +871,22 @@ async fn a_lent_send_scdc_trains_in_generic_code() {
     );
     let sink = client.into_scdc().into_transport().sink.into_inner();
     assert_eq!(sink.unwrap().config_1_writes, [0x36]);
+}
+
+#[pollster::test]
+async fn a_lent_scdc_trains() {
+    let mut sink = Sink::new();
+    sink.flt_ready_after = Some(0);
+    sink.rounds = vec![round(0, [0x0; 4])];
+    sink.frl_start_after = Some(0);
+    let mut client = Scdc::new(SinkTransport::new(sink));
+    let time = SimTime::default();
+    let mut trainer = FrlTrainer::new(&mut client, Phy::default(), time.clone(), time);
+    let outcome = trainer.train(&[R12], &ffe_3()).await.unwrap().outcome;
+    assert!(matches!(outcome, TrainingOutcome::Success { .. }));
+    drop(trainer);
+    // The client is still the caller's: its registers are read through it afterwards.
+    assert!(client.read_status_flags().await.unwrap().flt_ready);
+    let sink = client.into_transport().sink.into_inner();
+    assert_eq!(sink.config_1_writes, [0x36]);
 }

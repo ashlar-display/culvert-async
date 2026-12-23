@@ -46,8 +46,9 @@ culvert-async covers:
   `DdcErrorKind`, `NoAcknowledgeSource`),
 - `SendScdc<T>`, the client for code bounded by a `Send` client trait (see "`Send`
   futures"),
-- the `plumbob_async::ScdcClient` implementation for `Scdc<T>` and the `SendScdcClient`
-  one for `SendScdc<T>`, behind the `plumbob-async` cargo feature.
+- the `plumbob_async::ScdcClient` implementations for `Scdc<T>` and `&mut Scdc<T>` (a
+  client lent to a trainer), and the `SendScdcClient` ones for `SendScdc<T>`, behind the
+  `plumbob-async` cargo feature.
 
 The following are out of scope:
 
@@ -266,30 +267,6 @@ about it:
 
 This is the async-only part of the documentation: a sync call cannot be dropped
 mid-flight, so culvert has none of it.
-
-**Code bounded by `SendScdcClient`.** plumbob-async's `SendScdcClient` is the client's
-twin. `Scdc<T>` implements the plain `ScdcClient` for every transport and cannot also
-implement `SendScdcClient` for `Send` ones: plumbob-async's blanket implementation would
-give it `ScdcClient` twice (E0119). Code bounded by `C: SendScdcClient` (an integration
-layer generic over the client, for example) therefore cannot take `Scdc<T>` directly. A
-local wrapper that forwards each method can:
-
-```rust
-struct SendScdc<T>(Scdc<T>);
-
-impl<T: SendScdcTransport> SendScdcClient for SendScdc<T> {
-    type Error = ScdcError<T::Error>;
-
-    async fn read_flt_ready(&mut self) -> Result<bool, Self::Error> {
-        ScdcClient::read_flt_ready(&mut self.0).await
-    }
-    // … the other six methods alike
-}
-```
-
-culvert-async does not ship that wrapper yet; it will when a consumer generic over
-`SendScdcClient` needs it, or when return-type notation is decided against (see
-`doc/roadmap.md`).
 
 ---
 

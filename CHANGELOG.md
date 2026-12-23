@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SendScdc<T>`: `Scdc<T>` for code bounded by a `Send` client trait. With the
   `plumbob-async` feature it, and `&mut SendScdc<T>`, implement plumbob-async's
   `SendScdcClient`.
+- With the `plumbob-async` feature, `&mut Scdc<T>` implements plumbob-async's
+  `ScdcClient`, so a trainer can borrow the client.
 
 ### Internal
 
