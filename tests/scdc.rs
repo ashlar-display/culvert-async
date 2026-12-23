@@ -293,7 +293,12 @@ async fn every_type_is_re_exported_at_the_crate_root() {
     let _: Option<culvert_async::TmdsConfigReading> = None;
     let _: Option<culvert_async::UpdateFlags> = None;
     let _: Option<Scdc<SimulatedScdc>> = None;
-    // The traits, `ScdcTransport` and `SendScdcTransport`, are imported at the top.
+    let _: Option<culvert_async::SendScdc<SimulatedScdc>> = None;
+    let _: Option<culvert_async::DdcErrorKind> = None;
+    let _: Option<culvert_async::NoAcknowledgeSource> = None;
+    // A trait is named by bounding on it.
+    fn _bounded<E: culvert_async::DdcError>() {}
+    // The other traits, `ScdcTransport` and `SendScdcTransport`, are imported at the top.
 }
 
 // ── `Send` futures ────────────────────────────────────────────────────────────
