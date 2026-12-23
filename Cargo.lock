@@ -16,8 +16,9 @@ checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
 
 [[package]]
 name = "culvert"
-version = "0.5.0"
-source = "git+https://github.com/ashlar-display/culvert?rev=6437384faa2e3f7e5f9766600970d74c59293e0e#6437384faa2e3f7e5f9766600970d74c59293e0e"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa4626b48848810804cd2fed0e508eb07d42b298f866c774ab6d5b533f0c2ef8"
 dependencies = [
  "display-types",
  "hdmi-hal",
@@ -77,8 +78,9 @@ dependencies = [
 
 [[package]]
 name = "plumbob"
-version = "0.6.0"
-source = "git+https://github.com/ashlar-display/plumbob?rev=d1d4e797cc436515336664effea9171585842468#d1d4e797cc436515336664effea9171585842468"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "312c5668b300db1ec390fb71aeaeb4f00861f702391030320ec546fa63eb2474"
 dependencies = [
  "display-types",
  "hdmi-hal",
@@ -86,8 +88,9 @@ dependencies = [
 
 [[package]]
 name = "plumbob-async"
-version = "0.5.0"
-source = "git+https://github.com/ashlar-display/plumbob-async?rev=3b9d54ad5a379b4b7ffa7c3e9b53a48932de86b3#3b9d54ad5a379b4b7ffa7c3e9b53a48932de86b3"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7201adc5013a079f526f58d2cd7626dbaa19c7b5cf54a5bf33e1d0673b8bc6c8"
 dependencies = [
  "display-types",
  "hdmi-hal-async",
