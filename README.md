@@ -121,7 +121,8 @@ cargo add culvert-async --features plumbob-async
 cargo add plumbob-async
 ```
 
-`Scdc<T>` then implements `plumbob_async::ScdcClient` automatically.
+`Scdc<T>` then implements `plumbob_async::ScdcClient` automatically, and so does
+`&mut Scdc<T>`, so a trainer can borrow the client.
 
 Training through `Scdc<T>` can run on a multi-threaded executor when the transport is
 `Send` and `Sync` and its futures are `Send`. Code generic over the transport and the PHY
@@ -151,9 +152,9 @@ architecture document, and registers not yet covered in culvert's roadmap.
 
 ## Features
 
-| Feature         | Default | Description                                          |
-|-----------------|---------|------------------------------------------------------|
-| `plumbob-async` | no      | Implements `plumbob_async::ScdcClient` for `Scdc<T>` |
+| Feature         | Default | Description |
+|-----------------|---------|-------------|
+| `plumbob-async` | no      | Implements `plumbob_async::ScdcClient` for `Scdc<T>` and `&mut Scdc<T>`, and `SendScdcClient` for `SendScdc<T>` and `&mut SendScdc<T>` |
 
 ## `no_std`
 
@@ -169,7 +170,7 @@ flowchart LR
     culvert["culvert"]
     culvert_async["culvert-async"]
     plumbob_async["plumbob-async"]
-    tmds["TMDS bring-up, async (planned)"]
+    spiritlevel_async["spiritlevel-async"]
     integration["link orchestrator, async (planned)"]
 
     dt --> culvert
@@ -177,7 +178,7 @@ flowchart LR
     hal --> culvert_async
     culvert --> culvert_async
     culvert_async -->|"implements ScdcClient"| plumbob_async
-    tmds -.->|"will adapt Scdc, behind a feature"| culvert_async
+    spiritlevel_async -->|"adapts Scdc, behind a feature"| culvert_async
     integration -.->|"will drive through its own trait"| plumbob_async
 ```
 

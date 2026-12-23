@@ -12,9 +12,10 @@ perform the reads and writes, `.await`ing the transport, and hand the bytes to `
 The sync and async clients therefore share one register map: a fix in culvert reaches
 both.
 
-The crate also implements `plumbob_async::ScdcClient` for `Scdc<T>`, gated behind a
-`plumbob-async` cargo feature: the async counterpart to culvert's `plumbob` feature, and
-the hook that connects culvert-async to `plumbob-async`'s training.
+The crate also implements plumbob-async's client traits, gated behind a `plumbob-async`
+cargo feature: `ScdcClient` for `Scdc<T>`, the async counterpart to culvert's `plumbob`
+feature and the hook that connects culvert-async to `plumbob-async`'s training, and
+`SendScdcClient` for `SendScdc<T>`.
 
 All register types and error types are re-exported from `culvert`, so callers do not need
 both crates.
@@ -74,8 +75,9 @@ hdmi-hal       ─┴─►  hdmi-hal-async  ─┴─►  culvert-async  ──
 
 - `culvert` — the register map (`culvert::codec`) and all shared types, re-exported here.
 - `hdmi-hal-async` — the async `ScdcTransport` trait.
-- `plumbob-async` (optional) — the `ScdcClient` trait that `Scdc<T>` implements. The
-  feature also enables culvert's `plumbob` feature, for its type conversions.
+- `plumbob-async` (optional) — the `ScdcClient` and `SendScdcClient` traits that
+  `Scdc<T>` and `SendScdc<T>` implement. The feature also enables culvert's `plumbob`
+  feature, for its type conversions.
 
 ---
 
@@ -128,8 +130,9 @@ accesses yield to the executor rather than blocking.
 
 ## The `plumbob-async` Feature
 
-culvert-async implements `plumbob_async::ScdcClient` for `Scdc<T>`, gated behind a
-`plumbob-async` cargo feature.
+culvert-async implements `plumbob_async::ScdcClient` for `Scdc<T>` and `&mut Scdc<T>`,
+and `SendScdcClient` for `SendScdc<T>` and `&mut SendScdc<T>` (see "`Send` futures"),
+gated behind a `plumbob-async` cargo feature.
 
 ```sh
 # a crate using both
@@ -137,8 +140,9 @@ cargo add culvert-async --features plumbob-async
 cargo add plumbob-async
 ```
 
-Each of the eight `ScdcClient` methods awaits one culvert-async method, exactly as
-culvert's `plumbob` feature calls one culvert method. The conversions between culvert's
+Each of the seven `ScdcClient` methods of `Scdc<T>` awaits one culvert-async method,
+exactly as culvert's `plumbob` feature calls one culvert method; the other three
+implementations forward to it. The conversions between culvert's
 register types and plumbob's are culvert's own `From` impls — the feature enables
 `culvert/plumbob` to get them — so the sync and async adapters convert identically.
 
@@ -164,7 +168,7 @@ src/
     frl.rs             — write_config_0, write_frl_config, read_source_test_config,
                          read_status_flags, read_ltp_requests
     ced.rs             — read_ced, read_rs_correction
-    plumbob_client.rs  — plumbob_async::ScdcClient impl (cfg feature = "plumbob-async")
+    plumbob_client.rs  — plumbob_async::ScdcClient impls (cfg feature = "plumbob-async")
     test_transport.rs  — async TestTransport (cfg test)
 tests/
   plumbob_async.rs     — end-to-end training through Scdc<T> (cfg feature = "plumbob-async")
