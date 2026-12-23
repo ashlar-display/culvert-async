@@ -12,9 +12,10 @@ perform the reads and writes, `.await`ing the transport, and hand the bytes to `
 The sync and async clients therefore share one register map: a fix in culvert reaches
 both.
 
-The crate also implements `plumbob_async::ScdcClient` for `Scdc<T>`, gated behind a
-`plumbob-async` cargo feature: the async counterpart to culvert's `plumbob` feature, and
-the hook that connects culvert-async to `plumbob-async`'s training.
+The crate also implements plumbob-async's client traits, gated behind a `plumbob-async`
+cargo feature: `ScdcClient` for `Scdc<T>`, the async counterpart to culvert's `plumbob`
+feature and the hook that connects culvert-async to `plumbob-async`'s training, and
+`SendScdcClient` for `SendScdc<T>`.
 
 All register types and error types are re-exported from `culvert`, so callers do not need
 both crates.
@@ -42,9 +43,13 @@ culvert-async covers:
   `HdmiLanes` (display-types', through culvert), `CedReading`, `CedWarning`,
   `RsCorrectionCount`),
   and of hdmi-hal-async's
-  `ScdcTransport`, the bound on `Scdc<T>`,
-- the `plumbob_async::ScdcClient` implementation for `Scdc<T>`, behind the `plumbob-async`
-  cargo feature.
+  `ScdcTransport`, the bound on `Scdc<T>`, with its error classification (`DdcError`,
+  `DdcErrorKind`, `NoAcknowledgeSource`),
+- `SendScdc<T>`, the client for code bounded by a `Send` client trait (see "`Send`
+  futures"),
+- the `plumbob_async::ScdcClient` implementations for `Scdc<T>` and `&mut Scdc<T>` (a
+  client lent to a trainer), and the `SendScdcClient` ones for `SendScdc<T>`, behind the
+  `plumbob-async` cargo feature.
 
 The following are out of scope:
 
@@ -70,8 +75,9 @@ hdmi-hal       ─┴─►  hdmi-hal-async  ─┴─►  culvert-async  ──
 
 - `culvert` — the register map (`culvert::codec`) and all shared types, re-exported here.
 - `hdmi-hal-async` — the async `ScdcTransport` trait.
-- `plumbob-async` (optional) — the `ScdcClient` trait that `Scdc<T>` implements. The
-  feature also enables culvert's `plumbob` feature, for its type conversions.
+- `plumbob-async` (optional) — the `ScdcClient` and `SendScdcClient` traits that
+  `Scdc<T>` and `SendScdc<T>` implement. The feature also enables culvert's `plumbob`
+  feature, for its type conversions.
 
 ---
 
@@ -124,8 +130,9 @@ accesses yield to the executor rather than blocking.
 
 ## The `plumbob-async` Feature
 
-culvert-async implements `plumbob_async::ScdcClient` for `Scdc<T>`, gated behind a
-`plumbob-async` cargo feature.
+culvert-async implements `plumbob_async::ScdcClient` for `Scdc<T>` and `&mut Scdc<T>`,
+and `SendScdcClient` for `SendScdc<T>` and `&mut SendScdc<T>` (see "`Send` futures"),
+gated behind a `plumbob-async` cargo feature.
 
 ```sh
 # a crate using both
@@ -133,49 +140,16 @@ cargo add culvert-async --features plumbob-async
 cargo add plumbob-async
 ```
 
-Each of the eight `ScdcClient` methods awaits one culvert-async method, exactly as
-culvert's `plumbob` feature calls one culvert method. The conversions between culvert's
+Each of the seven `ScdcClient` methods of `Scdc<T>` awaits one culvert-async method,
+exactly as culvert's `plumbob` feature calls one culvert method; the other three
+implementations forward to it. The conversions between culvert's
 register types and plumbob's are culvert's own `From` impls — the feature enables
 `culvert/plumbob` to get them — so the sync and async adapters convert identically.
 
-**Polling and stopping early.** `Scdc` does not wait between calls. plumbob's limits
-assume one poll every 2 ms by default, and plumbob's contract puts the wait inside the two
-polled methods, `read_flt_ready` and `read_update_flags`. With `Scdc<T>` that means an
-`ScdcClient` of your own that wraps it, waits in those two methods and forwards the rest:
-
-```rust
-use core::time::Duration;
-use culvert_async::{Scdc, ScdcError, ScdcTransport};
-use plumbob_async::{ScdcClient, UpdateFlags};
-
-/// `Scdc<T>` that waits the poll interval in the two methods plumbob polls.
-struct Paced<T>(Scdc<T>);
-
-impl<T: ScdcTransport> ScdcClient for Paced<T> {
-    type Error = ScdcError<T::Error>;
-
-    async fn read_flt_ready(&mut self) -> Result<bool, Self::Error> {
-        tokio::time::sleep(Duration::from_millis(2)).await; // or the executor's timer
-        ScdcClient::read_flt_ready(&mut self.0).await
-    }
-
-    async fn read_update_flags(&mut self) -> Result<UpdateFlags, Self::Error> {
-        tokio::time::sleep(Duration::from_millis(2)).await;
-        ScdcClient::read_update_flags(&mut self.0).await
-    }
-
-    // … the other five methods forward without waiting
-}
-```
-
-A wall-clock deadline or a cancel signal goes in the same two methods, following
-plumbob's "Stopping early" rule (`plumbob::ScdcClient`): return one error of your own
-(the wrapper's `Error` then wraps `ScdcError`), let every later call through, and never
-fail a read made after a `write_frl_config` with `NotSupported` until a `write_frl_config`
-with an FRL rate starts training again. Neither belongs in the transport: a wait there
-applies to every register access, not only the polls, and a transport cannot tell the
-polled reads from LTS:L's, so a deadline there can fail LTS:L itself and leave the sink in
-FRL. `Paced<T>` stays `Send` over a `SendScdcTransport`, as `Scdc<T>` does.
+**Waits and stopping early** are plumbob's. `Scdc` holds no state and does not wait
+between calls: plumbob-async's trainer awaits the `Delay` it is given between the reads of
+a wait, limits each wait on its `Clock`, and stops on its `Cancel` flag. Nothing needs to
+wrap `Scdc<T>` for that. Its `ScdcError` implements `DdcError`, as plumbob requires.
 
 ---
 
@@ -184,6 +158,7 @@ FRL. `Paced<T>` stays `Send` over a `SendScdcTransport`, as `Scdc<T>` does.
 ```
 src/
   lib.rs               — #![no_std], re-exports, module declarations, crate-level docs
+  send.rs              — SendScdc<T>, with its SendScdcClient impls (cfg feature = "plumbob-async")
   client/
     mod.rs             — Scdc<T>, new, into_transport
     version.rs         — read_sink_version, write_source_version
@@ -193,7 +168,7 @@ src/
     frl.rs             — write_config_0, write_frl_config, read_source_test_config,
                          read_status_flags, read_ltp_requests
     ced.rs             — read_ced, read_rs_correction
-    plumbob_client.rs  — plumbob_async::ScdcClient impl (cfg feature = "plumbob-async")
+    plumbob_client.rs  — plumbob_async::ScdcClient impls (cfg feature = "plumbob-async")
     test_transport.rs  — async TestTransport (cfg test)
 tests/
   plumbob_async.rs     — end-to-end training through Scdc<T> (cfg feature = "plumbob-async")
@@ -229,25 +204,27 @@ Code generic over the plain `ScdcTransport` cannot prove the futures `Send` at a
 `async fn` in a trait promises nothing about its future. Generic code bounds the
 transport by hdmi-hal-async's `Send` twin, `SendScdcTransport` (`Send + Sync`, with `Send`
 futures and errors), and the PHY by `SendFrlPhy`. Then training through the plain
-`Scdc<T>` is `Send`: `Scdc<T>`'s `ScdcClient` implementation is concrete, so the compiler
-sees through it to the transport's futures. No second client type is needed, and a test
-(`tests/plumbob_async.rs`) checks this at compile time. Bound by the twins alone: an added
+`Scdc<T>` is `Send`, with a `SendDelay` and a `Sync` clock and cancel flag: `Scdc<T>`'s `ScdcClient` implementation is concrete, so the compiler
+sees through it to the transport's futures. Code that names `Scdc<T>` needs no second
+client type, and a test (`tests/plumbob_async.rs`) checks this at compile time. Bound by the twins alone: an added
 `+ ScdcTransport` or `+ FrlPhy` makes the compiler use that bound instead of the blanket
 implementation, and the futures are no longer known to be `Send`.
 
 ```rust
 use culvert_async::{Scdc, SendScdcTransport};
-use plumbob_async::{FrlTrainer, HdmiForumFrl, SendFrlPhy, TrainingConfig};
+use plumbob_async::{Clock, FrlTrainer, HdmiForumFrl, SendDelay, SendFrlPhy, TrainingConfig};
 
 const RATES: &[HdmiForumFrl] = &[
     HdmiForumFrl::Rate12Gbps4Lanes,
     HdmiForumFrl::Rate6Gbps4Lanes,
 ];
 
-fn spawn_training<T, P>(mut trainer: FrlTrainer<Scdc<T>, P>)
+fn spawn_training<T, P, K, D>(mut trainer: FrlTrainer<Scdc<T>, P, K, D>)
 where
     T: SendScdcTransport + 'static,
     P: SendFrlPhy + 'static,
+    K: Clock + Send + Sync + 'static,
+    D: SendDelay + 'static,
 {
     tokio::spawn(async move {
         let _ = trainer.train(RATES, &TrainingConfig::default()).await;
@@ -258,6 +235,15 @@ where
 Both twins are re-exported where the code needs them: `SendScdcTransport` from
 culvert-async, `SendFrlPhy` from plumbob-async. `train_with_events` is `Send` too when its
 callback is.
+
+**`SendScdc<T>`.** Code generic over the client trait itself, bounded by plumbob-async's
+`SendScdcClient`, takes no `Scdc<T>`: every `SendScdcClient` is an `ScdcClient` through a
+blanket implementation, and `Scdc<T>` implements `ScdcClient` itself, so it cannot
+implement both. `SendScdc<T>` wraps the client and implements `SendScdcClient` over a
+`SendScdcTransport`, each method being `Scdc<T>`'s, and so does `&mut SendScdc<T>`, so one
+client can be lent to each procedure in turn. The type is there without the `plumbob-async`
+feature, so that other consumers' `Send` traits can be implemented for it. The register
+methods are reached through `scdc_mut()`; the wrapper repeats none of them.
 
 **Cancellation.** The first rule is hdmi-hal-async's: stop between calls (check a
 deadline before each one) rather than dropping a future mid-flight, so no transaction is
@@ -285,30 +271,6 @@ about it:
 
 This is the async-only part of the documentation: a sync call cannot be dropped
 mid-flight, so culvert has none of it.
-
-**Code bounded by `SendScdcClient`.** plumbob-async's `SendScdcClient` is the client's
-twin. `Scdc<T>` implements the plain `ScdcClient` for every transport and cannot also
-implement `SendScdcClient` for `Send` ones: plumbob-async's blanket implementation would
-give it `ScdcClient` twice (E0119). Code bounded by `C: SendScdcClient` (an integration
-layer generic over the client, for example) therefore cannot take `Scdc<T>` directly. A
-local wrapper that forwards each method can:
-
-```rust
-struct SendScdc<T>(Scdc<T>);
-
-impl<T: SendScdcTransport> SendScdcClient for SendScdc<T> {
-    type Error = ScdcError<T::Error>;
-
-    async fn read_flt_ready(&mut self) -> Result<bool, Self::Error> {
-        ScdcClient::read_flt_ready(&mut self.0).await
-    }
-    // … the other six methods alike
-}
-```
-
-culvert-async does not ship that wrapper yet; it will when a consumer generic over
-`SendScdcClient` needs it, or when return-type notation is decided against (see
-`doc/roadmap.md`).
 
 ---
 

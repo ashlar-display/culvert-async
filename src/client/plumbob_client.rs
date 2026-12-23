@@ -13,13 +13,9 @@ use super::Scdc;
 
 /// Typed SCDC access for plumbob-async's link training.
 ///
-/// `Scdc` does not wait between calls. plumbob's state machine polls `read_flt_ready` and
-/// `read_update_flags` in a loop whose limits assume one poll every 2 ms by default; await
-/// that interval inside those two methods, in an `ScdcClient` of your own that wraps
-/// `Scdc<T>` and forwards the other five (`doc/architecture.md` shows one). A deadline or
-/// cancel signal belongs there too, following plumbob's "Stopping early" rule. Not in the
-/// transport: there a wait applies to every register access, and a transport cannot tell
-/// the polled reads from LTS:L's.
+/// `Scdc` does not wait between calls, and does not need to: the trainer delays between the
+/// reads of a wait on the `Delay` it is given, and takes a deadline or cancel signal as a
+/// `Cancel` flag.
 #[cfg_attr(docsrs, doc(cfg(feature = "plumbob-async")))]
 impl<T: ScdcTransport> ScdcClient for Scdc<T> {
     type Error = ScdcError<T::Error>;
@@ -58,6 +54,50 @@ impl<T: ScdcTransport> ScdcClient for Scdc<T> {
         config: plumbob_async::FrlConfig,
     ) -> Result<(), Self::Error> {
         Scdc::write_frl_config(self, config.into()).await
+    }
+}
+
+/// The client lent to a trainer, so it can be used again afterwards without being moved
+/// back out. Each method is `Scdc<T>`'s, and its futures are `Send` under the same
+/// conditions.
+#[cfg_attr(docsrs, doc(cfg(feature = "plumbob-async")))]
+impl<T: ScdcTransport> ScdcClient for &mut Scdc<T> {
+    type Error = ScdcError<T::Error>;
+
+    async fn read_flt_ready(&mut self) -> Result<bool, Self::Error> {
+        ScdcClient::read_flt_ready(&mut **self).await
+    }
+
+    async fn read_update_flags(&mut self) -> Result<plumbob_async::UpdateFlags, Self::Error> {
+        ScdcClient::read_update_flags(&mut **self).await
+    }
+
+    async fn clear_update_flags(
+        &mut self,
+        flags: plumbob_async::ClearableUpdateFlags,
+    ) -> Result<(), Self::Error> {
+        ScdcClient::clear_update_flags(&mut **self, flags).await
+    }
+
+    async fn read_ltp_requests(&mut self) -> Result<plumbob_async::LtpRequests, Self::Error> {
+        ScdcClient::read_ltp_requests(&mut **self).await
+    }
+
+    async fn read_source_test_config(
+        &mut self,
+    ) -> Result<plumbob_async::SourceTestConfig, Self::Error> {
+        ScdcClient::read_source_test_config(&mut **self).await
+    }
+
+    async fn write_config_0_defaults(&mut self) -> Result<(), Self::Error> {
+        ScdcClient::write_config_0_defaults(&mut **self).await
+    }
+
+    async fn write_frl_config(
+        &mut self,
+        config: plumbob_async::FrlConfig,
+    ) -> Result<(), Self::Error> {
+        ScdcClient::write_frl_config(&mut **self, config).await
     }
 }
 

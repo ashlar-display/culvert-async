@@ -89,12 +89,20 @@ When compiled with `--features plumbob-async`, two more sets of tests run, both 
   a retrain resuming from no pattern, the `Update_0` flags plumbob does not handle left
   set, and the FFE maximum limited per rate. The simulated transport waits (returns
   `Pending` once) on every other operation, so training runs over I/O that really
-  suspends.
+  suspends, and the waits run on simulated time that only the delay advances.
 - **`Send` futures** (also `tests/plumbob_async.rs`): a function generic over
   `SendScdcTransport` and `SendFrlPhy` must return a `Send` future that trains through
   the plain `Scdc<T>`, runs LTS:L and trains again with events, so it compiles only if
   training through `Scdc<T>` could be spawned on a multi-threaded executor. It runs over
   the same simulated sink, behind a `Mutex` (the transport twin is `Sync`).
+- **Lent clients** (also `tests/plumbob_async.rs`): a trainer borrows `Scdc<T>`, and a
+  function generic over `SendScdcClient` must return a `Send` future that trains through
+  a borrowed `SendScdc<T>`; the client is read through afterwards.
+- **Forwarding** (also `tests/plumbob_async.rs`): `FLT_ready`, the source test
+  configuration and the `Config_0` write through `&mut Scdc<T>`, `SendScdc<T>` and
+  `&mut SendScdc<T>`, against register values a method that did not forward could not
+  return or leave. Training against a ready sink does not tell these three apart from a
+  stub.
 
 ### Example (`examples/scdc/main.rs`)
 
@@ -120,6 +128,17 @@ CI measures line coverage with `cargo-llvm-cov` over the default features and th
 `plumbob-async` feature, merged into one report, so the adapter is covered too. The baseline
 is stored in `.coverage-baseline` (100%); CI fails if coverage drops more than 0.1 percentage points below
 it.
+
+## Mutation testing
+
+Coverage shows which lines the tests run; mutation testing shows whether they would notice
+those lines being wrong. [`cargo-mutants`](https://mutants.rs) makes one small change at a
+time and runs the tests again: a change no test fails on is a missed mutant.
+
+On a pull request CI tests the mutants in the changed lines and fails on a miss. Weekly, and
+by hand, it tests all of them and keeps the misses in one issue labelled `mutants`. A mutant
+that no test can catch is excluded in `.cargo/mutants.toml`, with the reason, and listed in
+`.cargo/mutants-excluded.txt`.
 
 ## Philosophy
 
