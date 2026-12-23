@@ -44,8 +44,10 @@ culvert-async covers:
   and of hdmi-hal-async's
   `ScdcTransport`, the bound on `Scdc<T>`, with its error classification (`DdcError`,
   `DdcErrorKind`, `NoAcknowledgeSource`),
-- the `plumbob_async::ScdcClient` implementation for `Scdc<T>`, behind the `plumbob-async`
-  cargo feature.
+- `SendScdc<T>`, the client for code bounded by a `Send` client trait (see "`Send`
+  futures"),
+- the `plumbob_async::ScdcClient` implementation for `Scdc<T>` and the `SendScdcClient`
+  one for `SendScdc<T>`, behind the `plumbob-async` cargo feature.
 
 The following are out of scope:
 
@@ -151,6 +153,7 @@ wrap `Scdc<T>` for that. Its `ScdcError` implements `DdcError`, as plumbob requi
 ```
 src/
   lib.rs               — #![no_std], re-exports, module declarations, crate-level docs
+  send.rs              — SendScdc<T>, with its SendScdcClient impls (cfg feature = "plumbob-async")
   client/
     mod.rs             — Scdc<T>, new, into_transport
     version.rs         — read_sink_version, write_source_version
@@ -197,8 +200,8 @@ Code generic over the plain `ScdcTransport` cannot prove the futures `Send` at a
 transport by hdmi-hal-async's `Send` twin, `SendScdcTransport` (`Send + Sync`, with `Send`
 futures and errors), and the PHY by `SendFrlPhy`. Then training through the plain
 `Scdc<T>` is `Send`, with a `SendDelay` and a `Sync` clock and cancel flag: `Scdc<T>`'s `ScdcClient` implementation is concrete, so the compiler
-sees through it to the transport's futures. No second client type is needed, and a test
-(`tests/plumbob_async.rs`) checks this at compile time. Bound by the twins alone: an added
+sees through it to the transport's futures. Code that names `Scdc<T>` needs no second
+client type, and a test (`tests/plumbob_async.rs`) checks this at compile time. Bound by the twins alone: an added
 `+ ScdcTransport` or `+ FrlPhy` makes the compiler use that bound instead of the blanket
 implementation, and the futures are no longer known to be `Send`.
 
@@ -227,6 +230,15 @@ where
 Both twins are re-exported where the code needs them: `SendScdcTransport` from
 culvert-async, `SendFrlPhy` from plumbob-async. `train_with_events` is `Send` too when its
 callback is.
+
+**`SendScdc<T>`.** Code generic over the client trait itself, bounded by plumbob-async's
+`SendScdcClient`, takes no `Scdc<T>`: every `SendScdcClient` is an `ScdcClient` through a
+blanket implementation, and `Scdc<T>` implements `ScdcClient` itself, so it cannot
+implement both. `SendScdc<T>` wraps the client and implements `SendScdcClient` over a
+`SendScdcTransport`, each method being `Scdc<T>`'s, and so does `&mut SendScdc<T>`, so one
+client can be lent to each procedure in turn. The type is there without the `plumbob-async`
+feature, so that other consumers' `Send` traits can be implemented for it. The register
+methods are reached through `scdc_mut()`; the wrapper repeats none of them.
 
 **Cancellation.** The first rule is hdmi-hal-async's: stop between calls (check a
 deadline before each one) rather than dropping a future mid-flight, so no transaction is

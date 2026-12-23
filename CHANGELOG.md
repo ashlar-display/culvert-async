@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DdcError`, `DdcErrorKind` and `NoAcknowledgeSource` are re-exported from
   hdmi-hal-async, so an implementor of `ScdcTransport` needs no direct dependency on it for
   its error type.
+- `SendScdc<T>`: `Scdc<T>` for code bounded by a `Send` client trait. With the
+  `plumbob-async` feature it, and `&mut SendScdc<T>`, implement plumbob-async's
+  `SendScdcClient`.
 
 ### Internal
 
