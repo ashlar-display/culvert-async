@@ -12,6 +12,14 @@ keywords = ["ashlar", "hdmi", "no-std", "scdc", "async"]
 categories = ["hardware-support", "embedded", "no-std", "no-std::no-alloc", "asynchronous"]
 include = ["src/**", "doc/**", "README.md", "CHANGELOG.md", "LICENSE"]
 
+# Until plumbob's, plumbob-async's and culvert's next releases: the timed waits, cancel
+# and events, and culvert's `DdcError` errors. This crate's release is held with theirs
+# (stack board, plumbob-poll-timing).
+[patch.crates-io]
+culvert = { git = "https://github.com/ashlar-display/culvert", rev = "c9ed9e537674d4fbb83c24adb950367eb4b128bb" }
+plumbob = { git = "https://github.com/ashlar-display/plumbob", rev = "d1d4e797cc436515336664effea9171585842468" }
+plumbob-async = { git = "https://github.com/ashlar-display/plumbob-async", rev = "3b9d54ad5a379b4b7ffa7c3e9b53a48932de86b3" }
+
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]

@@ -89,7 +89,7 @@ When compiled with `--features plumbob-async`, two more sets of tests run, both 
   a retrain resuming from no pattern, the `Update_0` flags plumbob does not handle left
   set, and the FFE maximum limited per rate. The simulated transport waits (returns
   `Pending` once) on every other operation, so training runs over I/O that really
-  suspends.
+  suspends, and the waits run on simulated time that only the delay advances.
 - **`Send` futures** (also `tests/plumbob_async.rs`): a function generic over
   `SendScdcTransport` and `SendFrlPhy` must return a `Send` future that trains through
   the plain `Scdc<T>`, runs LTS:L and trains again with events, so it compiles only if

@@ -127,9 +127,9 @@ Training through `Scdc<T>` can run on a multi-threaded executor when the transpo
 `Send` and `Sync` and its futures are `Send`. Code generic over the transport and the PHY
 proves that with the `Send` twins: bound the transport by `SendScdcTransport`
 (re-exported here) and the PHY by `SendFrlPhy` (re-exported by plumbob-async), and by the
-twins alone. Code bounded by plumbob-async's `SendScdcClient` needs a small wrapper; see
-[`doc/architecture.md`](doc/architecture.md) ("`Send` futures"), which also shows where the
-poll interval and a deadline belong (not in the transport).
+twins alone. The trainer's delay is then a `SendDelay`, and its clock and cancel flag
+`Sync`. Code bounded by plumbob-async's `SendScdcClient` needs a small wrapper; see
+[`doc/architecture.md`](doc/architecture.md) ("`Send` futures").
 
 ## Register coverage
 
