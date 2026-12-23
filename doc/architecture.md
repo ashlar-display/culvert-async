@@ -42,7 +42,8 @@ culvert-async covers:
   `HdmiLanes` (display-types', through culvert), `CedReading`, `CedWarning`,
   `RsCorrectionCount`),
   and of hdmi-hal-async's
-  `ScdcTransport`, the bound on `Scdc<T>`,
+  `ScdcTransport`, the bound on `Scdc<T>`, with its error classification (`DdcError`,
+  `DdcErrorKind`, `NoAcknowledgeSource`),
 - the `plumbob_async::ScdcClient` implementation for `Scdc<T>`, behind the `plumbob-async`
   cargo feature.
 

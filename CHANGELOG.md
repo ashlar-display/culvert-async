@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The `plumbob-async` feature requires plumbob-async 0.6** (the requirement was `0.5`),
   whose waits are timed: `Scdc<T>` no longer needs a wrapper that waits between polls.
 
+### Added
+
+- `DdcError`, `DdcErrorKind` and `NoAcknowledgeSource` are re-exported from
+  hdmi-hal-async, so an implementor of `ScdcTransport` needs no direct dependency on it for
+  its error type.
+
 ### Internal
 
 - Mutation testing (cargo-mutants) runs the shared workflow in `ashlar-display/.github`: on

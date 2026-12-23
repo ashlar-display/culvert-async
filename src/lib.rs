@@ -29,6 +29,10 @@ pub use culvert::{
     RsCorrectionCount, ScdcError, ScramblerStatus, SourceTestConfig, StatusFlags, TmdsConfig,
     TmdsConfigReading, UpdateFlags,
 };
+/// The error classification every transport error carries, re-exported from
+/// `hdmi-hal-async`: the bound on `ScdcTransport::Error`, which [`ScdcError`] implements
+/// too.
+pub use hdmi_hal_async::ddc::{DdcError, DdcErrorKind, NoAcknowledgeSource};
 /// The async transport `Scdc<T>` is generic over, re-exported from `hdmi-hal-async`.
 pub use hdmi_hal_async::scdc::ScdcTransport;
 /// The transport's `Send` twin, re-exported from `hdmi-hal-async`: bound generic code by it

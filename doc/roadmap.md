@@ -36,6 +36,3 @@ None of these will be added here ahead of culvert.
   orchestrator's async companion drives training generic over the SCDC client, so that a
   third-party client can be used. Additive; it follows plumbob-async's move to
   hdmi-hal-async's `FrlPhy`.
-- **`DdcError` re-exports** — `DdcError`, `DdcErrorKind` and `NoAcknowledgeSource` next to
-  the transport traits, since an implementor of `ScdcTransport` writes them; additive, with
-  culvert's.
