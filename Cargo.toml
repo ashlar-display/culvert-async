@@ -35,3 +35,7 @@ path = "examples/scdc/main.rs"
 display-types = { version = "0.8.1", default-features = false }
 pollster = { version = "1.0", features = ["macro"] }
 maquette = { version = "0.2", features = ["std", "async"] }
+
+# The unreleased culvert. Once it is released: drop this section and raise its `version` above.
+[patch.crates-io]
+culvert = { git = "https://github.com/ashlar-display/culvert", rev = "b12d1a259ed79067775d7aa6538c8fb069a3b590" }
