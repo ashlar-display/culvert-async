@@ -125,7 +125,8 @@ mod tests {
             result,
             Err(ScdcError::Protocol(ProtocolError::FfeLevelsOutOfRange {
                 rate: HdmiForumFrl::Rate12Gbps4Lanes,
-                levels: 4
+                levels: 4,
+                ..
             }))
         ));
         // Nothing is written.
